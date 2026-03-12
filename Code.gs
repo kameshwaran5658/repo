@@ -94,7 +94,7 @@ function doGet(e) {
       result = { pos: readPOs(), vendors: readVendors(), items: readItems() };
       break;
     case 'next_po_number':
-      result = getNextPONumber(e.parameter.date || '');
+      result = getNextPONumber();
       break;
     case 'read_settings':
       result = readSettings();
@@ -175,34 +175,26 @@ function jsonResponse(data) {
 }
 
 // ============================================================
-// AUTO PO NUMBER GENERATION  —  Format: PREFIX/DDMMYYYY/001
+// AUTO PO NUMBER GENERATION  —  Format: PREFIX/EO/001
 // ============================================================
-function getNextPONumber(dateStr) {
-  // dateStr comes as yyyy-MM-dd from the frontend
-  let d;
-  if (dateStr) {
-    const parts = dateStr.split('-');
-    d = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
-  } else {
-    d = new Date();
-  }
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = d.getFullYear();
-  const dateTag = dd + mm + yyyy;           // e.g. 11032026
-
-  // Read prefix from Settings (default: "RE")
+function getNextPONumber() {
+  // Read prefix and start-seq from Settings
   let poPrefix = 'RE';
+  let startSeq = 1;
   try {
     const settings = readSettings();
     if (settings.po_prefix && String(settings.po_prefix).trim()) {
       poPrefix = String(settings.po_prefix).trim();
     }
+    if (settings.po_start_seq) {
+      const parsed = parseInt(String(settings.po_start_seq), 10);
+      if (!isNaN(parsed) && parsed >= 1) startSeq = parsed;
+    }
   } catch(e) {}
 
-  const prefix = poPrefix + '/' + dateTag + '/';     // e.g. RE/11032026/
+  const prefix = poPrefix + '/EO/';     // e.g. RE/EO/
 
-  // Scan existing POs for the highest sequence with same prefix
+  // Scan ALL existing POs for the highest global sequence matching this prefix
   const sheet = getSheet_(SHEET_PO);
   let maxSeq = 0;
   if (sheet && sheet.getLastRow() > 1) {
@@ -217,8 +209,10 @@ function getNextPONumber(dateStr) {
     });
   }
 
-  const nextSeq = String(maxSeq + 1).padStart(3, '0');
-  return { success: true, po_no: prefix + nextSeq, seq: maxSeq + 1 };
+  // Next = max existing + 1, but at least startSeq
+  const nextNum = Math.max(maxSeq + 1, startSeq);
+  const nextSeq = String(nextNum).padStart(3, '0');
+  return { success: true, po_no: prefix + nextSeq, seq: nextNum };
 }
 
 // ============================================================

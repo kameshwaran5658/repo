@@ -52,7 +52,7 @@
                         <span class="loading loading-spinner loading-xs text-primary"></span>
                       </span>
                     </div>
-                    <label class="label pt-0"><span class="label-text-alt text-base-content/50">Auto-generated • RE/DDMMYYYY/SEQ</span></label>
+                    <label class="label pt-0"><span class="label-text-alt text-base-content/50">Auto-generated &mdash; Format: <span class="font-mono text-primary/80">RE/EO/001</span></span></label>
                   </div>
                   <div class="form-control">
                     <label class="label"><span class="label-text font-medium">PO Date</span></label>
@@ -107,9 +107,12 @@
                 <!-- SECTION 4: Line Items -->
                 <div class="section-badge"><span class="badge-num">4</span> Line Items</div>
 
-                <!-- Items Table (inline editable — pick from Item Master or type custom in each row) -->
-                <div class="text-xs text-base-content/50 mb-1"><span class="font-semibold text-primary">Tip:</span> Check the box to pick from Item Master, uncheck for custom entry</div>
-                <div id="poItemsTable" class="rounded-lg border border-base-300 bg-base-100 mb-4"></div>
+                <!-- Items Table -->
+                <div class="po-items-tip">
+                  <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                  <strong>Master</strong> items auto-fill rate &amp; UOM from your Item Master &mdash; <strong>Custom</strong> for free-text entry. Drag <svg xmlns="http://www.w3.org/2000/svg" class="inline h-3 w-3" viewBox="0 0 10 16" fill="currentColor"><circle cx="3" cy="5" r="1.2"/><circle cx="7" cy="5" r="1.2"/><circle cx="3" cy="11" r="1.2"/><circle cx="7" cy="11" r="1.2"/></svg> to reorder rows.
+                </div>
+                <div id="poItemsTable" class="mb-4"></div>
                 <input type="hidden" name="items" id="items">
 
                 <!-- SECTION 5: Charges & Terms -->
@@ -135,22 +138,29 @@
                   </div>
                 </div>
 
-                <div class="bg-base-200 rounded-xl p-4 mt-4">
-                <div class="flex items-center justify-between mt-2">
-                  <div>
-                    <div class="text-sm text-base-content/60" id="poSubtotalLine"></div>
-                    <div class="text-sm text-base-content/60" id="poCgstLine"></div>
-                    <div class="text-sm text-base-content/60" id="poSgstLine"></div>
-                    <div class="text-2xl font-bold mt-1 text-primary">&#8377;<span id="poGrandTotal">0</span></div>
+                <div class="mt-5 rounded-xl border border-base-300 bg-base-100 shadow-sm overflow-hidden">
+                  <!-- Tax breakdown -->
+                  <div class="px-4 py-3 border-b border-base-200 bg-base-50">
+                    <div class="flex flex-wrap gap-x-6 gap-y-1 text-sm text-base-content/60">
+                      <span id="poSubtotalLine"></span>
+                      <span id="poCgstLine"></span>
+                      <span id="poSgstLine"></span>
+                    </div>
                   </div>
-                  <div class="flex gap-2">
-                    <button type="reset" class="btn btn-ghost">Reset</button>
-                    <button type="submit" class="btn btn-primary gap-1">
-                      <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
-                      Save PO
-                    </button>
+                  <!-- Grand total + actions -->
+                  <div class="flex items-center justify-between px-4 py-3">
+                    <div>
+                      <div class="text-xs font-semibold uppercase tracking-widest text-base-content/40 mb-0.5">Grand Total</div>
+                      <div class="text-3xl font-black text-primary font-mono tracking-tight">&#8377;<span id="poGrandTotal">0</span></div>
+                    </div>
+                    <div class="flex gap-2">
+                      <button type="reset" class="btn btn-ghost btn-sm">Reset</button>
+                      <button type="submit" class="btn btn-primary gap-1.5">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" /></svg>
+                        Save PO
+                      </button>
+                    </div>
                   </div>
-                </div>
                 </div>
               </form>
             </div>

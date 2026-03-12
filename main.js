@@ -339,7 +339,7 @@ function buildPODocument(d) {
     doc.text('RANGA ELECTRICALS PVT LTD', pageW / 2, y, { align: 'center' }); y += 6;
     doc.setFontSize(8); doc.setFont(undefined, 'normal');
     doc.text('NO.326, RAMAKRISHNA NAGAR MAIN ROAD, PORUR, CHENNAI-600116.', pageW / 2, y, { align: 'center' }); y += 4;
-    doc.text('E-mail: info@rangaelectrical.com', pageW / 2, y, { align: 'center' }); y += 4;
+    doc.text('E-mail: info@rangaelectricals.com', pageW / 2, y, { align: 'center' }); y += 4;
     doc.setFont(undefined, 'bold');
     doc.text('GST IN: 33AAHCR4037J1ZD', pageW / 2, y, { align: 'center' }); y += 6;
     doc.setDrawColor(0); doc.line(14, y, pageW - 14, y); y += 5;
@@ -433,12 +433,16 @@ function buildPODocument(d) {
         tableRows.push([items.length + 1, 'TRANSPORT CHARGES', '', '', '', '', transport.toFixed(2)]);
     }
 
+    var pageH = doc.internal.pageSize.getHeight();
+
     if (tableRows.length) {
         doc.autoTable({
             startY: y,
             head: [['Sl.No', 'Item Description', 'Qty', 'UOM', 'Per Day Amt', 'Days', 'Total (INR)']],
             body: tableRows,
             foot: [['', 'Total', String(totalQty), '', '', '', subtotal.toFixed(2)]],
+            showFoot: 'lastPage',
+            showHead: 'everyPage',
             styles: { fontSize: 8, cellPadding: 1.5 },
             headStyles: { fillColor: [41, 128, 185], textColor: 255, fontStyle: 'bold' },
             footStyles: { fillColor: [236, 240, 241], textColor: [0, 0, 0], fontStyle: 'bold' },
@@ -449,12 +453,34 @@ function buildPODocument(d) {
                 5: { halign: 'right', cellWidth: 14 },
                 6: { halign: 'right', cellWidth: 26 }
             },
-            margin: { left: 14, right: 14 }
+            margin: { left: 14, right: 14 },
+            didDrawPage: function(data) {
+                // Repeat company header on continuation pages
+                if (data.pageNumber > 1) {
+                    doc.setFontSize(7); doc.setFont(undefined, 'italic');
+                    doc.setTextColor(150, 150, 150);
+                    doc.text('RANGA ELECTRICALS PVT LTD — PO: ' + (d.po_no || ''), pageW / 2, 8, { align: 'center' });
+                    doc.setTextColor(0, 0, 0);
+                }
+            }
         });
         y = doc.lastAutoTable.finalY + 4;
     } else {
         doc.setFontSize(9); doc.setFont(undefined, 'normal');
         doc.text('(No items added yet)', 14, y); y += 8;
+    }
+
+    // Estimate space needed for footer block: GST lines + Grand Total + Terms + Signature
+    var footerNeeded = 0;
+    if (cgstPct) footerNeeded += 5;
+    if (sgstPct) footerNeeded += 5;
+    footerNeeded += 8;  // Grand Total
+    if (d.terms) footerNeeded += 6;
+    footerNeeded += 45; // divider + EVENT LOCATION + signature block
+
+    if (y + footerNeeded > pageH - 10) {
+        doc.addPage();
+        y = 15;
     }
 
     // GST
@@ -467,6 +493,12 @@ function buildPODocument(d) {
     // Terms
     doc.setFontSize(8); doc.setFont(undefined, 'normal');
     if (d.terms) { doc.text('TERMS OF PAYMENT: ' + d.terms, 14, y); y += 6; }
+
+    // Ensure enough space for signature block; push to new page if needed
+    if (y + 35 > pageH - 10) {
+        doc.addPage();
+        y = 15;
+    }
 
     // Event location & signature
     doc.setDrawColor(0); doc.line(14, y, pageW - 14, y); y += 5;
@@ -1092,7 +1124,107 @@ function listPrintPDF(idx) {
 // ============================================================
 let poItems = [];
 
-// Build item master <option> tags for inline selects (shared by Create & Edit PO)
+// ── Set item type (Master / Custom) ──
+function poSetType(idx, isMaster) {
+    poItems[idx].isMaster = isMaster;
+    if (isMaster) { poItems[idx].desc = ''; poItems[idx].uom = 'NOS'; poItems[idx].per_day = 0; }
+    renderPOItemsTable();
+    setTimeout(function() { var el = document.getElementById('piInput' + idx); if (el) el.focus(); }, 30);
+}
+
+// ── Search dropdown: open on focus ──
+function poItemSearchOpen(idx) {
+    var dd = document.getElementById('piDD' + idx);
+    if (dd) { dd.classList.add('open'); }
+}
+
+// ── Search dropdown: hide on blur (delayed so mousedown on item fires first) ──
+function poItemSearchHide(idx) {
+    setTimeout(function() {
+        var dd = document.getElementById('piDD' + idx);
+        if (dd) dd.classList.remove('open');
+    }, 200);
+}
+
+// ── Filter dropdown items on input ──
+function poItemSearchFilter(idx, val) {
+    poItems[idx].desc = val;
+    var dd = document.getElementById('piDD' + idx);
+    if (!dd) return;
+    var q = (val || '').toLowerCase().trim();
+    var els = dd.querySelectorAll('.po-item-dd-item');
+    var visible = 0;
+    els.forEach(function(el) {
+        var show = !q || (el.dataset.name || '').toLowerCase().indexOf(q) !== -1;
+        el.style.display = show ? '' : 'none';
+        if (show) visible++;
+    });
+    dd.classList.add('open');
+}
+
+// ── Select an item from the master dropdown ──
+function poItemSearchSelect(idx, masterIdx) {
+    if (!itemMasterCache || !itemMasterCache[masterIdx]) return;
+    var mi = itemMasterCache[masterIdx];
+    poItems[idx].desc = mi.desc || '';
+    poItems[idx].uom = mi.uom || 'NOS';
+    poItems[idx].per_day = parseFloat(mi.rate) || 0;
+    poItems[idx].masterIdx = masterIdx;
+    poItems[idx].total = (parseInt(poItems[idx].qty) || 1) * poItems[idx].per_day * (parseInt(poItems[idx].days) || 1);
+    renderPOItemsTable();
+    setTimeout(function() {
+        var row = document.getElementById('poRow' + idx);
+        if (row) { var qi = row.querySelector('.po-qty-cell input'); if (qi) qi.focus(); }
+    }, 30);
+}
+
+// ── Keyboard navigation in search dropdown ──
+function poItemSearchKey(e, idx) {
+    var dd = document.getElementById('piDD' + idx);
+    if (!dd) return;
+    var vis = Array.from(dd.querySelectorAll('.po-item-dd-item')).filter(function(el) { return el.style.display !== 'none'; });
+    if (!vis.length && e.key !== 'Escape') return;
+    var hl = dd.querySelector('.po-item-dd-item.highlighted');
+    var hi = hl ? vis.indexOf(hl) : -1;
+    if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        var next = vis[hi + 1] || vis[0];
+        if (hl) hl.classList.remove('highlighted');
+        next.classList.add('highlighted');
+        next.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        var prev = vis[hi - 1] || vis[vis.length - 1];
+        if (hl) hl.classList.remove('highlighted');
+        prev.classList.add('highlighted');
+        prev.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter' && hl) {
+        e.preventDefault();
+        poItemSearchSelect(idx, parseInt(hl.dataset.idx));
+    } else if (e.key === 'Escape') {
+        dd.classList.remove('open');
+    }
+}
+
+// ── Enter key in number inputs → advance to next field ──
+function poNumKeyNav(e) {
+    if (e.key === 'Enter') {
+        e.preventDefault();
+        var all = Array.from(document.querySelectorAll('#poItemsTable .po-cell-input'));
+        var i = all.indexOf(e.target);
+        if (i !== -1 && all[i + 1]) all[i + 1].focus();
+    }
+}
+
+// ── Duplicate a row ──
+function duplicatePORow(idx) {
+    var copy = JSON.parse(JSON.stringify(poItems[idx]));
+    poItems.splice(idx + 1, 0, copy);
+    renderPOItemsTable();
+    showToast('Row duplicated', 'info');
+}
+
+// ── Backward-compat stubs (called by edit-po pages) ──
 function buildItemMasterOptionsHtml() {
     var html = '<option value="">-- Select Item --</option>';
     (itemMasterCache || []).forEach(function(item, idx) {
@@ -1100,83 +1232,247 @@ function buildItemMasterOptionsHtml() {
     });
     return html;
 }
+function poFillFromMaster(idx, masterIdx) { poItemSearchSelect(idx, masterIdx); }
+function poToggleMaster(idx, checked) { poSetType(idx, checked); }
 
-// Fill a Create PO row from item master selection
-function poFillFromMaster(idx, masterIdx) {
-    if (masterIdx === '' || !itemMasterCache[masterIdx]) return;
-    var item = itemMasterCache[masterIdx];
-    poItems[idx].desc = item.desc || '';
-    poItems[idx].uom = item.uom || 'NOS';
-    poItems[idx].per_day = parseFloat(item.rate) || 0;
-    poItems[idx].total = (parseInt(poItems[idx].qty) || 1) * poItems[idx].per_day * (parseInt(poItems[idx].days) || 1);
-    renderPOItemsTable();
-}
-
-// Toggle master/custom mode for Create PO row
-function poToggleMaster(idx, checked) {
-    poItems[idx].isMaster = checked;
-    if (checked) { poItems[idx].desc = ''; poItems[idx].uom = 'NOS'; poItems[idx].per_day = 0; }
-    renderPOItemsTable();
-}
-
-// Add new blank row to Create PO items
+// ── Add new blank row ──
 function addPORow() {
     poItems.push({ desc: '', qty: 1, uom: 'NOS', per_day: 0, days: 1, total: 0, isMaster: false });
     renderPOItemsTable();
     setTimeout(function() {
-        var rows = document.querySelectorAll('#poItemsTable tbody tr');
-        if (rows.length) {
-            var last = rows[rows.length - 1].querySelector('select, input[type="text"]');
-            if (last) last.focus();
-        }
-    }, 50);
+        var idx = poItems.length - 1;
+        var el = document.getElementById('piInput' + idx);
+        if (el) el.focus();
+    }, 30);
 }
 
+
+// ── Drag-and-drop state ──
+var _poDragIdx = null;
+
+// ============================================================
+// ERP LINE ITEMS TABLE — renderPOItemsTable()
+// ============================================================
 function renderPOItemsTable() {
-    const container = $('poItemsTable');
-    const hidden = $('items');
+    var container = $('poItemsTable');
+    var hidden = $('items');
     if (!container) return;
-    var masterOpts = buildItemMasterOptionsHtml();
-    var html = '<table class="table table-compact w-full text-xs"><thead><tr class="bg-base-200"><th class="w-8 px-1">#</th><th class="px-1">Description</th><th class="w-14 px-1">Qty</th><th class="w-14 px-1">UOM</th><th class="w-20 px-1">Rate</th><th class="w-14 px-1">Days</th><th class="w-20 text-right px-1">Total</th><th class="w-8 px-1"></th></tr></thead><tbody>';
-    poItems.forEach(function(item, idx) {
-        var t = (parseInt(item.qty) || 0) * (parseFloat(item.per_day) || 0) * (parseInt(item.days) || 0);
-        poItems[idx].total = t;
-        var isMaster = item.isMaster !== false;
-        html += '<tr class="hover">';
-        html += '<td class="font-mono text-center px-1">' + (idx + 1) + '</td>';
-        // Description cell with checkbox toggle
-        html += '<td class="px-1"><div class="flex items-center gap-1 mb-0.5">';
-        html += '<label class="cursor-pointer flex items-center gap-1 text-[10px] select-none" title="Check to pick from Item Master">';
-        html += '<input type="checkbox" class="checkbox checkbox-xs checkbox-primary" ' + (isMaster ? 'checked' : '') + ' onchange="poToggleMaster(' + idx + ',this.checked)">';
-        html += '<span class="opacity-60">' + (isMaster ? 'Master' : 'Custom') + '</span></label></div>';
-        if (isMaster) {
-            html += '<select class="select select-bordered select-xs w-full" onchange="poFillFromMaster(' + idx + ',this.value)">' + masterOpts + '</select>';
-        } else {
-            html += '<input type="text" class="input input-bordered input-xs w-full" placeholder="Type description" value="' + escHtml(item.desc || '') + '" onchange="poItems[' + idx + '].desc=this.value;if(typeof generateLivePreview===\'function\')generateLivePreview()">';
-        }
-        if (item.desc && isMaster) html += '<div class="text-[10px] mt-0.5 opacity-50 truncate" title="' + escHtml(item.desc) + '">' + escHtml(item.desc) + '</div>';
-        html += '</td>';
-        html += '<td class="px-1"><input type="number" class="input input-bordered input-xs w-full" value="' + (item.qty || 1) + '" min="1" onchange="poItems[' + idx + '].qty=parseInt(this.value)||1;renderPOItemsTable()"></td>';
-        html += '<td class="px-1"><input type="text" class="input input-bordered input-xs w-full" value="' + escHtml(item.uom || '') + '" onchange="poItems[' + idx + '].uom=this.value;if(typeof generateLivePreview===\'function\')generateLivePreview()"></td>';
-        html += '<td class="px-1"><input type="number" class="input input-bordered input-xs w-full" value="' + (item.per_day || 0) + '" min="0" step="0.01" onchange="poItems[' + idx + '].per_day=parseFloat(this.value)||0;renderPOItemsTable()"></td>';
-        html += '<td class="px-1"><input type="number" class="input input-bordered input-xs w-full" value="' + (item.days || 1) + '" min="1" onchange="poItems[' + idx + '].days=parseInt(this.value)||1;renderPOItemsTable()"></td>';
-        html += '<td class="text-right font-semibold font-mono px-1">\u20b9' + t.toLocaleString('en-IN') + '</td>';
-        html += '<td class="px-1"><button type="button" class="btn btn-xs btn-error btn-ghost" onclick="removePOItem(' + idx + ')" title="Remove"><svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg></button></td>';
-        html += '</tr>';
-    });
+
+    var UOM_LIST = ['NOS','KG','MTR','SET','EA','BOX','ROLL','PAIR','HR','DAY','TRIP','UNIT','LTR','SQM','CUM'];
+    var masterItems = itemMasterCache || [];
+
+    // ── Build table ──
+    var t = '<div class="po-erp-wrap">'
+        + '<div class="po-erp-scroll">'
+        + '<table class="po-erp-table">'
+        + '<colgroup>'
+        + '<col class="c-drag"><col class="c-num"><col class="c-type"><col class="c-name">'
+        + '<col class="c-qty"><col class="c-uom"><col class="c-rate"><col class="c-days">'
+        + '<col class="c-total"><col class="c-acts">'
+        + '</colgroup>'
+        + '<thead><tr>'
+        + '<th></th>'
+        + '<th class="text-center">#</th>'
+        + '<th>Type</th>'
+        + '<th style="padding-left:8px">Item / Description</th>'
+        + '<th class="text-center">Qty</th>'
+        + '<th class="text-center">UOM</th>'
+        + '<th class="text-right" style="padding-right:8px">Rate/Day</th>'
+        + '<th class="text-center">Days</th>'
+        + '<th class="text-right" style="padding-right:8px">Total</th>'
+        + '<th></th>'
+        + '</tr></thead><tbody>';
+
     if (!poItems.length) {
-        html += '<tr><td colspan="8" class="text-center py-4 text-base-content/40 text-xs">No items yet \u2014 click <strong>+ Add Row</strong></td></tr>';
+        t += '<tr><td colspan="10" class="po-empty-state">'
+            + '<div class="po-empty-icon">📋</div>'
+            + '<div class="po-empty-msg">No line items added yet</div>'
+            + '<div class="po-empty-hint">Click <strong>+ Add Row</strong> below to get started</div>'
+            + '</td></tr>';
+    } else {
+        poItems.forEach(function(item, idx) {
+            var qty  = parseInt(item.qty) || 0;
+            var rate = parseFloat(item.per_day) || 0;
+            var days = parseInt(item.days) || 0;
+            var rowTotal = qty * rate * days;
+            poItems[idx].total = rowTotal;
+            var isMaster = item.isMaster !== false;
+            var totalFmt = rowTotal > 0
+                ? '\u20b9' + rowTotal.toLocaleString('en-IN', {minimumFractionDigits: 0, maximumFractionDigits: 2})
+                : '\u2014';
+
+            t += '<tr class="po-erp-row" id="poRow' + idx + '"'
+                + ' draggable="true"'
+                + ' ondragstart="poDragStart(event,' + idx + ')"'
+                + ' ondragover="poDragOver(event)"'
+                + ' ondragenter="poDragEnter(event,' + idx + ')"'
+                + ' ondragleave="poDragLeave(event)"'
+                + ' ondrop="poDragDrop(event,' + idx + ')"'
+                + ' ondragend="poDragEnd(event)">';
+
+            // ── Drag handle ──
+            t += '<td class="po-drag-cell" title="Drag to reorder">'
+                + '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor">'
+                + '<circle cx="3" cy="3" r="1.3"/><circle cx="3" cy="8" r="1.3"/><circle cx="3" cy="13" r="1.3"/>'
+                + '<circle cx="7" cy="3" r="1.3"/><circle cx="7" cy="8" r="1.3"/><circle cx="7" cy="13" r="1.3"/>'
+                + '</svg></td>';
+
+            // ── Row number ──
+            t += '<td class="po-num-cell"><span class="po-row-num">' + (idx + 1) + '</span></td>';
+
+            // ── Type toggle ──
+            t += '<td class="po-type-cell"><div class="po-type-toggle">'
+                + '<span class="po-type-opt' + (isMaster ? ' po-type-active-master' : '') + '" onclick="poSetType(' + idx + ',true)" title="Pick from Item Master">Master</span>'
+                + '<span class="po-type-opt' + (!isMaster ? ' po-type-active-custom' : '') + '" onclick="poSetType(' + idx + ',false)" title="Type custom item">Custom</span>'
+                + '</div></td>';
+
+            // ── Item name / description ──
+            t += '<td class="po-name-cell" style="padding:5px 6px">';
+            if (isMaster) {
+                t += '<div class="po-item-search-wrap">'
+                    + '<input id="piInput' + idx + '" type="text" class="po-cell-input po-search-input"'
+                    + ' placeholder="Search item master\u2026" value="' + escHtml(item.desc || '') + '" autocomplete="off"'
+                    + ' oninput="poItemSearchFilter(' + idx + ',this.value)"'
+                    + ' onfocus="poItemSearchOpen(' + idx + ')"'
+                    + ' onblur="poItemSearchHide(' + idx + ')"'
+                    + ' onkeydown="poItemSearchKey(event,' + idx + ')">'
+                    + '<div class="po-item-dd" id="piDD' + idx + '">';
+                if (masterItems.length) {
+                    masterItems.forEach(function(mi, mi_idx) {
+                        t += '<div class="po-item-dd-item" data-name="' + escHtml(mi.desc || '') + '" data-idx="' + mi_idx + '"'
+                            + ' onmousedown="poItemSearchSelect(' + idx + ',' + mi_idx + ')">'
+                            + '<span class="po-dd-name">' + escHtml(mi.desc || '') + '</span>'
+                            + '<span class="po-dd-meta">' + escHtml(mi.uom || 'NOS') + ' &middot; \u20b9' + (mi.rate || 0) + '/day</span>'
+                            + '</div>';
+                    });
+                } else {
+                    t += '<div class="po-item-dd-empty">No items in master &mdash; add via <strong>Item Master</strong></div>';
+                }
+                t += '</div></div>';
+            } else {
+                t += '<input id="piInput' + idx + '" type="text" class="po-cell-input"'
+                    + ' placeholder="Enter item description\u2026" value="' + escHtml(item.desc || '') + '"'
+                    + ' oninput="poItems[' + idx + '].desc=this.value"'
+                    + ' onchange="if(typeof generateLivePreview===\'function\')generateLivePreview()"'
+                    + ' onkeydown="poNumKeyNav(event)">';
+            }
+            t += '</td>';
+
+            // ── Qty ──
+            t += '<td class="po-qty-cell"><input type="number" class="po-cell-input text-center"'
+                + ' value="' + (item.qty || 1) + '" min="1" step="1" tabindex="0"'
+                + ' onblur="poItems[' + idx + '].qty=parseInt(this.value)||1;renderPOItemsTable()"'
+                + ' onkeydown="poNumKeyNav(event)"></td>';
+
+            // ── UOM ──
+            t += '<td class="po-uom-cell"><select class="po-cell-input po-uom-select"'
+                + ' onchange="poItems[' + idx + '].uom=this.value;if(typeof generateLivePreview===\'function\')generateLivePreview()">';
+            UOM_LIST.forEach(function(u) {
+                t += '<option' + ((item.uom || 'NOS') === u ? ' selected' : '') + '>' + u + '</option>';
+            });
+            if (item.uom && UOM_LIST.indexOf(item.uom) === -1) {
+                t += '<option selected>' + escHtml(item.uom) + '</option>';
+            }
+            t += '</select></td>';
+
+            // ── Rate/Day ──
+            t += '<td class="po-rate-cell"><input type="number" class="po-cell-input text-right"'
+                + ' value="' + (rate || '') + '" min="0" step="0.01" placeholder="0.00"'
+                + ' onblur="poItems[' + idx + '].per_day=parseFloat(this.value)||0;renderPOItemsTable()"'
+                + ' onkeydown="poNumKeyNav(event)"></td>';
+
+            // ── Days ──
+            t += '<td class="po-days-cell"><input type="number" class="po-cell-input text-center"'
+                + ' value="' + (item.days || 1) + '" min="1" step="1"'
+                + ' onblur="poItems[' + idx + '].days=parseInt(this.value)||1;renderPOItemsTable()"'
+                + ' onkeydown="poNumKeyNav(event)"></td>';
+
+            // ── Total + calc preview ──
+            t += '<td class="po-total-cell" style="padding-right:8px">'
+                + '<div class="po-total-amount' + (rowTotal ? '' : ' zero') + '">' + totalFmt + '</div>';
+            if (qty && rate && days) {
+                t += '<div class="po-calc-preview">' + qty + '\u00d7' + rate + '\u00d7' + days + '</div>';
+            }
+            t += '</td>';
+
+            // ── Row actions: duplicate + delete ──
+            t += '<td class="po-actions-cell"><div class="po-row-actions">'
+                + '<button type="button" class="po-row-btn dup" onclick="duplicatePORow(' + idx + ')" title="Duplicate row">'
+                + '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>'
+                + '</button>'
+                + '<button type="button" class="po-row-btn del" onclick="removePOItem(' + idx + ')" title="Delete row">'
+                + '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6m4 0V4h6v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>'
+                + '</button>'
+                + '</div></td>';
+            t += '</tr>';
+        });
     }
-    html += '</tbody><tfoot><tr><td colspan="8" class="p-1"><button type="button" class="btn btn-xs btn-outline btn-success gap-1 w-full" onclick="addPORow()"><svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg> Add Row</button></td></tr></tfoot></table>';
-    container.innerHTML = html;
+
+    // ── Inline items-only subtotal in the tfoot ──
+    var itemsOnlyTotal = poItems.reduce(function(s, i) { return s + (i.total || 0); }, 0);
+    t += '</tbody>'
+        + '<tfoot><tr><td colspan="10" style="padding:0">'
+        + '<button type="button" class="po-add-row-btn" onclick="addPORow()">'
+        + '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>'
+        + '&nbsp;Add Row</button>'
+        + '</td></tr></tfoot>'
+        + '</table>';
+
+    // ── Sticky summary bar ──
+    t += '<div class="po-summary-bar">'
+        + '<div class="po-sum-item"><div class="po-sum-label">Items Total</div><div class="po-sum-value" id="poInlineItems">\u20b9' + itemsOnlyTotal.toLocaleString('en-IN') + '</div></div>'
+        + '<div class="po-sum-item" id="poInlineCgstWrap" style="' + (0 ? '' : 'display:none') + '"><div class="po-sum-label">CGST</div><div class="po-sum-value" id="poInlineCgst"></div></div>'
+        + '<div class="po-sum-item" id="poInlineSgstWrap" style="' + (0 ? '' : 'display:none') + '"><div class="po-sum-label">SGST</div><div class="po-sum-value" id="poInlineSgst"></div></div>'
+        + '<div class="po-sum-item po-sum-grand"><div class="po-sum-label">Grand Total</div><div class="po-sum-value" id="poInlineGrand">\u20b9' + itemsOnlyTotal.toLocaleString('en-IN') + '</div></div>'
+        + '</div>';
+
+    t += '</div></div>'; // po-erp-scroll / po-erp-wrap
+
+    container.innerHTML = t;
     if (hidden) hidden.value = JSON.stringify(poItems);
     updatePOTotal();
     if (typeof generateLivePreview === 'function') generateLivePreview();
 }
 
+// ── Drag-and-drop handlers ──
+function poDragStart(e, idx) {
+    _poDragIdx = idx;
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(idx));
+    setTimeout(function() {
+        var row = document.getElementById('poRow' + idx);
+        if (row) row.classList.add('po-dragging');
+    }, 0);
+}
+function poDragOver(e) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+}
+function poDragEnter(e, idx) {
+    if (_poDragIdx === null || _poDragIdx === idx) return;
+    e.currentTarget.classList.add('po-drag-over');
+}
+function poDragLeave(e) {
+    e.currentTarget.classList.remove('po-drag-over');
+}
+function poDragDrop(e, toIdx) {
+    e.preventDefault();
+    e.currentTarget.classList.remove('po-drag-over');
+    if (_poDragIdx === null || _poDragIdx === toIdx) { _poDragIdx = null; return; }
+    var dragged = poItems.splice(_poDragIdx, 1)[0];
+    poItems.splice(toIdx, 0, dragged);
+    _poDragIdx = null;
+    renderPOItemsTable();
+}
+function poDragEnd(e) {
+    _poDragIdx = null;
+    document.querySelectorAll('#poItemsTable .po-erp-row').forEach(function(tr) {
+        tr.classList.remove('po-drag-over', 'po-dragging');
+    });
+}
+
 function updatePOTotal() {
     const el = $('poGrandTotal');
-    if (!el) return;
     const transport = parseFloat(($('transport') || {}).value) || 0;
     const itemsTotal = poItems.reduce((sum, i) => sum + i.total, 0);
     const subtotal = itemsTotal + transport;
@@ -1186,14 +1482,28 @@ function updatePOTotal() {
     const sgstAmt = Math.round(subtotal * sgstPct / 100);
     const grandTotal = subtotal + cgstAmt + sgstAmt;
 
-    // Show breakdown lines
-    const subLine = $('poSubtotalLine');
+    // Legacy summary lines (below the form)
+    const subLine  = $('poSubtotalLine');
     const cgstLine = $('poCgstLine');
     const sgstLine = $('poSgstLine');
-    if (subLine) subLine.textContent = (cgstPct || sgstPct) ? 'Subtotal: \u20b9' + subtotal.toLocaleString('en-IN') : '';
+    if (subLine)  subLine.textContent  = (cgstPct || sgstPct) ? 'Subtotal: \u20b9' + subtotal.toLocaleString('en-IN') : '';
     if (cgstLine) cgstLine.textContent = cgstPct ? 'CGST @ ' + cgstPct + '%: \u20b9' + cgstAmt.toLocaleString('en-IN') : '';
     if (sgstLine) sgstLine.textContent = sgstPct ? 'SGST @ ' + sgstPct + '%: \u20b9' + sgstAmt.toLocaleString('en-IN') : '';
-    el.textContent = grandTotal.toLocaleString('en-IN');
+    if (el) el.textContent = grandTotal.toLocaleString('en-IN');
+
+    // Inline ERP summary bar (inside #poItemsTable)
+    var inItems = $('poInlineItems');
+    var inCgst  = $('poInlineCgst');
+    var inSgst  = $('poInlineSgst');
+    var inGrand = $('poInlineGrand');
+    var inCgstW = $('poInlineCgstWrap');
+    var inSgstW = $('poInlineSgstWrap');
+    if (inItems) inItems.textContent = '\u20b9' + itemsTotal.toLocaleString('en-IN');
+    if (inCgst)  inCgst.textContent  = '+\u20b9' + cgstAmt.toLocaleString('en-IN') + ' (' + cgstPct + '%)';
+    if (inSgst)  inSgst.textContent  = '+\u20b9' + sgstAmt.toLocaleString('en-IN') + ' (' + sgstPct + '%)';
+    if (inGrand) inGrand.textContent = '\u20b9' + grandTotal.toLocaleString('en-IN');
+    if (inCgstW) inCgstW.style.display = cgstPct ? '' : 'none';
+    if (inSgstW) inSgstW.style.display = sgstPct ? '' : 'none';
 }
 
 function removePOItem(idx) {
@@ -1202,9 +1512,9 @@ function removePOItem(idx) {
 }
 
 // ============================================================
-// AUTO PO NUMBER GENERATION — Format: RE/DDMMYYYY/SEQ
+// AUTO PO NUMBER GENERATION — Format: RE/EO/SEQ
 // ============================================================
-function generateNextPONumber(dateVal) {
+function generateNextPONumber() {
     const poNoField = $('po_no');
     const statusEl = $('poNoStatus');
     if (!poNoField) return;
@@ -1214,14 +1524,10 @@ function generateNextPONumber(dateVal) {
     poNoField.value = '';
     poNoField.placeholder = 'Generating...';
 
-    // Use provided date or today
-    const d = dateVal || ($('po_date') ? $('po_date').value : '') || new Date().toISOString().split('T')[0];
-
     // Always fetch fresh — invalidate any previous cache for this action
-    var cacheKey = 'next_po_number&date=' + encodeURIComponent(d);
-    invalidateCache(cacheKey);
+    invalidateCache('next_po_number');
 
-    gsFetchCached(cacheKey)
+    gsFetchCached('next_po_number')
     .then(function(resp) {
         if (resp && resp.success && resp.po_no) {
             poNoField.value = resp.po_no;
@@ -1229,20 +1535,19 @@ function generateNextPONumber(dateVal) {
             if (statusEl) statusEl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-success" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>';
         } else {
             // Fallback: generate client-side
-            _fallbackPONumber(poNoField, statusEl, d);
+            _fallbackPONumber(poNoField, statusEl);
         }
     })
     .catch(function() {
-        _fallbackPONumber(poNoField, statusEl, d);
+        _fallbackPONumber(poNoField, statusEl);
     });
 }
 
-function _fallbackPONumber(poNoField, statusEl, dateVal) {
-    // Client-side fallback: PREFIX/DDMMYYYY/001 (no sequence awareness)
+function _fallbackPONumber(poNoField, statusEl) {
+    // Client-side fallback: PREFIX/EO/001 (no sequence awareness)
     var pfx = (window._appSettings && window._appSettings.po_prefix) ? window._appSettings.po_prefix : 'RE';
-    const parts = dateVal.split('-');
-    const tag = parts[2] + parts[1] + parts[0]; // DDMMYYYY
-    poNoField.value = pfx + '/' + tag + '/001';
+    var startSeq = (window._appSettings && window._appSettings.po_start_seq) ? String(parseInt(window._appSettings.po_start_seq) || 1).padStart(3, '0') : '001';
+    poNoField.value = pfx + '/EO/' + startSeq;
     poNoField.placeholder = 'Auto-generated';
     if (statusEl) statusEl.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-warning" fill="none" viewBox="0 0 24 24" stroke="currentColor" title="Offline fallback — verify sequence"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>';
 }
@@ -1281,12 +1586,8 @@ function initPOForm() {
     // Apply saved PO defaults (terms, CGST, SGST) from settings
     _applyPODefaults();
 
-    // Re-generate PO number when date changes
-    if (dateField) {
-        dateField.addEventListener('change', function() {
-            generateNextPONumber(this.value);
-        });
-    }
+    // Re-generate PO number when date changes (PO number is sequential, not date-based, so no-op)
+    // Date change no longer triggers PO number regeneration
 
     form.onsubmit = function(e) {
         e.preventDefault();

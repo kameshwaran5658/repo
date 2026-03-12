@@ -175,7 +175,12 @@
                 <div class="form-control">
                   <label class="label"><span class="label-text font-medium text-sm">PO Number Prefix</span></label>
                   <input id="settPoPrefix" type="text" class="input input-bordered input-sm input-modern" placeholder="RE" value="RE" />
-                  <label class="label"><span class="label-text-alt text-base-content/50">Format: PREFIX/DDMMYYYY/SEQ</span></label>
+                  <label class="label"><span class="label-text-alt text-base-content/50">Format: PREFIX/EO/SEQ &nbsp;&mdash;&nbsp; e.g. <span class="font-mono text-primary">RE/EO/001</span></span></label>
+                </div>
+                <div class="form-control">
+                  <label class="label"><span class="label-text font-medium text-sm">Sequence Start Number</span></label>
+                  <input id="settPoStartSeq" type="number" min="1" step="1" class="input input-bordered input-sm input-modern" placeholder="1" value="1" />
+                  <label class="label"><span class="label-text-alt text-base-content/50">The next PO will use at least this sequence number</span></label>
                 </div>
                 <div class="form-control">
                   <label class="label"><span class="label-text font-medium text-sm">Default Terms</span></label>
@@ -279,6 +284,7 @@
           if (settings.company_email)   document.getElementById('settCompanyEmail').value = settings.company_email;
           // PO defaults
           if (settings.po_prefix)       document.getElementById('settPoPrefix').value = settings.po_prefix;
+          if (settings.po_start_seq)    document.getElementById('settPoStartSeq').value = settings.po_start_seq;
           if (settings.default_terms)   document.getElementById('settDefaultTerms').value = settings.default_terms;
           if (settings.default_cgst)    document.getElementById('settDefaultCgst').value = settings.default_cgst;
           if (settings.default_sgst)    document.getElementById('settDefaultSgst').value = settings.default_sgst;
@@ -427,6 +433,7 @@
       function savePODefaults() {
         var data = {
           po_prefix:     document.getElementById('settPoPrefix').value.trim(),
+          po_start_seq:  document.getElementById('settPoStartSeq').value.trim(),
           default_terms: document.getElementById('settDefaultTerms').value.trim(),
           default_cgst:  document.getElementById('settDefaultCgst').value.trim(),
           default_sgst:  document.getElementById('settDefaultSgst').value.trim()
